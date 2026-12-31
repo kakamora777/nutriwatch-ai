@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NutriWatch AI — Lab</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,Segoe UI,sans-serif;background:#0d1514;color:#e6efe9}
+*{box-sizing:border-box}body{max-width:1100px;margin:0 auto;padding:30px 20px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{letter-spacing:-.04em;margin:0;font-size:clamp(1.9rem,5vw,3rem)}
+p,small{color:#b0c5bb;line-height:1.6}
+section{background:#162320;border:1px solid #334b42;border-radius:16px;padding:20px;margin:20px 0}
+button,select,input{font:inherit;border-radius:9px;margin:5px 4px 5px 0;padding:10px 13px}
+button{background:#b9efce;border:0;color:#103322;cursor:pointer}
+button:hover{background:#d6f8e2}button:disabled{opacity:.5;cursor:not-allowed}
+select,input{background:#243831;color:#effff5;border:1px solid #527366}
+video,img{max-width:100%;width:320px;aspect-ratio:4/3;object-fit:cover;border:1px solid #40584c;border-radius:12px;background:#08110e}
+.grid{display:flex;gap:24px;flex-wrap:wrap}.panel{flex:1;min-width:245px}
+article{padding:12px 0;border-top:1px solid #334b42;overflow-wrap:anywhere}
+.tag{border:1px solid #587060;padding:6px 10px;border-radius:99px;color:#cbebd9;font-size:12px}
+#message{min-height:30px}button:focus-visible{outline:3px solid #fff}
+</style>
+</head>
+<body>
+<header><div><small>NUTRIWATCH / LOCAL RESEARCH LAB</small><h1>Meal observation prototype</h1></div><span class="tag">Software-only · Demo</span></header>
+<p>This prototype compares <strong>tray-only sample photos</strong>. It cannot determine whether anyone ate or skipped lunch. No photos are retained by the server.</p>
+<section>
+<h2>Capture station</h2>
+<label for="tray">Synthetic tray ID</label>
+<select id="tray"><option>DEMO-01</option><option>DEMO-02</option><option>DEMO-03</option></select>
+<button id="start">Enable webcam</button><button id="stop">Stop webcam</button>
+<div><video id="video" autoplay playsinline muted aria-label="Webcam preview"></video></div>
+<p>Keep tray position and lighting the same in both photos. No people or identifying information should appear in the images.</p>
+<div class="grid">
+<div class="panel"><h3>Before</h3><img id="before" alt="Before photo preview"><div><button id="capture-before">Capture before</button><input id="upload-before" type="file" accept="image/*" aria-label="Upload before photo"></div></div>
+<div class="panel"><h3>After</h3><img id="after" alt="After photo preview"><div><button id="capture-after">Capture after</button><input id="upload-after" type="file" accept="image/*" aria-label="Upload after photo"></div></div>
+</div>
+<button id="scan">Compare images</button>
+<p id="message" role="status" aria-live="polite"></p>
+</section>
+<section><h2>Human review queue</h2><p>Image changes are not proof of food consumption; observations always require interpretation by a person.</p><div id="rows"></div></section>
+<script>
+const $=id=>document.getElementById(id);
+let stream=null;
+const photos={};
+function show(k,data){photos[k]=data;$(k).src=data;}
+function capture(k){
+ const video=$("video");
+ if(!video.videoWidth){$("message").textContent="Enable the webcam first.";return;}
+ const canvas=document.createElement("canvas");canvas.width=640;canvas.height=480;
+ canvas.getContext("2d").drawImage(video,0,0,640,480);
+ show(k,canvas.toDataURL("image/jpeg",0.8));
+}
+function upload(event,k){
+ const file=event.target.files?.[0];if(!file)return;
+ if(file.size>5_000_000){$("message").textContent="Please choose an image under 5 MB.";return;}
+ const reader=new FileReader();
+ reader.onload=()=>show(k,String(reader.result));reader.readAsDataURL(file);
+}
+$("capture-before").onclick=()=>capture("before");
+$("capture-after").onclick=()=>capture("after");
+$("upload-before").onchange=e=>upload(e,"before");
+$("upload-after").onchange=e=>upload(e,"after");
+$("start").onclick=async()=>{
+ try {
+  stream?.getTracks().forEach(track=>track.stop());
+  stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+  $("video").srcObject=stream;$("message").textContent="Camera enabled.";
+ }catch(e){$("message").textContent="Could not access webcam: "+e.message;}
+};
+$("stop").onclick=()=>{
+ stream?.getTracks().forEach(track=>track.stop());stream=null;$("video").srcObject=null;
+ $("message").textContent="Camera stopped.";
+};
+async function api(url,body){
+ const response=await fetch(url,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+ if(!response.ok){let text="Request failed ("+response.status+")";try{text=(await response.json()).detail||text}catch{}throw Error(text);}
+ return response.json();
+}
+$("scan").onclick=async()=>{
+ try {
+  if(!photos.before||!photos.after)throw Error("Provide both before and after photos.");
+  $("scan").disabled=true;$("message").textContent="Comparing images…";
+  const result=await api("/scan",{tray:$("tray").value,before:photos.before,after:photos.after});
+  $("message").textContent=result.status+" ("+result.change+"% changed pixels).";
+  await refresh();
+ }catch(e){$("message").textContent=e.message;}
+ finally{$("scan").disabled=false;}
+};
+async function refresh(){
+ const records=await api("/observations");
+ const root=$("rows");root.replaceChildren();
+ if(!records.length){const p=document.createElement("p");p.textContent="No observations yet.";root.append(p);}
+ for(const record of records){
+  const article=document.createElement("article");
+  const p=document.createElement("p");
+  p.textContent="#"+record.id+" · "+record.tray+" · "+record.status+" · "+record.change+"% · Review: "+record.review;
+  article.append(p);
+  for(const outcome of ["Checked","Setup issue","Support requested"]){
+   const button=document.createElement("button");button.textContent=outcome;
+   button.disabled=record.review===outcome;
+   button.onclick=async()=>{try{await api("/review/"+record.id,{outcome});await refresh();}catch(e){$("message").textContent=e.message;}};
+   article.append(button);
+  }
+  root.append(article);
+ }
+}
+refresh().catch(e=>$("message").textContent=e.message);
+setInterval(()=>refresh().catch(()=>{}),10000);
+window.addEventListener("pagehide",()=>stream?.getTracks().forEach(track=>track.stop()));
+</script>
+</body>
+</html>
