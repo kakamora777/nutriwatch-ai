@@ -1,5 +1,14 @@
 # NutriWatch AI — Software Lab
 
+## One-click start on Windows
+
+**No terminal setup required after cloning.** Open the repository folder in File Explorer and double-click `START-NUTRIWATCH.cmd`. The launcher finds Python 3.11–3.13, offers to install Python 3.12 via winget if needed, creates `.venv`, installs project libraries and launches the local server.
+
+**If you already cloned the project**, run `git pull origin main` in the `nutriwatch-ai` folder first to retrieve the launcher.
+
+See [Windows setup](docs/GETTING-STARTED-WINDOWS.md) and [hardware plan](docs/HARDWARE.md).
+
+
 A local, **synthetic-data-only** proof of concept for checking visible changes between two images of a lunch tray and routing uncertain observations to a human reviewer.
 
 ## Current scope
